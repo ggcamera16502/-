@@ -1,0 +1,1010 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>🦖 ДИНОЗАВР: ДВЕ СУДЬБЫ | Restart только после смерти</title>
+    <style>
+        * {
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #0a1217;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            font-family: 'Courier New', 'VT323', 'Fira Code', monospace;
+        }
+
+        .game-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            background: #f0ebd8;
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            background: #fef7e0;
+            cursor: pointer;
+        }
+
+        /* левый верхний угол — счёт и рекорд */
+        .score-panel-corner {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            background: #000000aa;
+            backdrop-filter: blur(8px);
+            padding: 8px 20px;
+            border-radius: 40px;
+            font-weight: bold;
+            font-family: monospace;
+            color: #ffea8f;
+            border: 1px solid #ffdf8c;
+            box-shadow: 0 2px 8px black;
+            z-index: 100;
+            pointer-events: none;
+            font-size: 1.1rem;
+            letter-spacing: 1px;
+        }
+        .score-panel-corner span {
+            font-size: 1.2rem;
+            font-weight: bold;
+        }
+        
+        .microphone-status {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: #1f1e18dd;
+            backdrop-filter: blur(8px);
+            padding: 6px 20px;
+            border-radius: 42px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            color: #ffe0a3;
+            font-size: 0.9rem;
+            font-weight: bold;
+            z-index: 100;
+            border: 1px solid #ffd966;
+            font-family: monospace;
+        }
+        .led {
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: #c94f4f;
+            box-shadow: 0 0 3px red;
+            transition: 0.08s linear;
+        }
+        .led.active {
+            background: #5eff68;
+            box-shadow: 0 0 12px #2eff2e;
+        }
+        
+        button {
+            position: fixed;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #5f5236;
+            border: none;
+            font-family: inherit;
+            font-weight: bold;
+            padding: 12px 42px;
+            border-radius: 60px;
+            color: #fff7dd;
+            font-size: 1.2rem;
+            cursor: pointer;
+            transition: 0.1s linear;
+            box-shadow: 0 5px 0 #2c2419;
+            z-index: 100;
+            border: 1px solid #ffdf8c;
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+        }
+        button.visible {
+            opacity: 1;
+            visibility: visible;
+            pointer-events: auto;
+        }
+        button:active {
+            transform: translateX(-50%) translateY(2px);
+            box-shadow: 0 2px 0 #2c2419;
+        }
+
+        .pause-indicator {
+            position: fixed;
+            bottom: 30px;
+            right: 30px;
+            background: #2e2a1fcc;
+            backdrop-filter: blur(8px);
+            padding: 6px 18px;
+            border-radius: 40px;
+            font-weight: bold;
+            font-size: 1rem;
+            color: #ffecb3;
+            font-family: monospace;
+            border: 1px solid #cbbf7a;
+            pointer-events: none;
+            z-index: 100;
+        }
+        
+        @media (max-width: 700px) {
+            .score-panel-corner { font-size: 0.8rem; padding: 4px 12px; top: 12px; left: 12px; }
+            .score-panel-corner span { font-size: 0.9rem; }
+            .microphone-status { font-size: 0.7rem; padding: 4px 12px; top: 12px; right: 12px; }
+            button { padding: 8px 28px; font-size: 1rem; bottom: 20px; }
+            .pause-indicator { bottom: 20px; right: 15px; font-size: 0.8rem; }
+        }
+    </style>
+</head>
+<body>
+<div class="game-container">
+    <div class="score-panel-corner">
+        🏆 СЧЕТ: <span id="scoreValue">0</span> &nbsp;|&nbsp; 🏅 РЕКОРД: <span id="bestValue">0</span>
+    </div>
+    <div class="microphone-status">
+        <span class="led" id="micLed"></span>
+        <span id="micText">🎤 Жду микрофон</span>
+    </div>
+    <div class="pause-indicator" id="pauseText">
+        ⏵
+    </div>
+    
+    <canvas id="gameCanvas"></canvas>
+    <button id="resetBtn">🔄 РЕСТАРТ</button>
+</div>
+
+<script>
+    (function () {
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // ---------- РАЗМЕРЫ КАНВАСА (ПОЛНЫЙ ЭКРАН) ----------
+        let cw, ch;
+        let GROUND_Y, GROUND_LEVEL;
+        
+        function resizeCanvas() {
+            cw = window.innerWidth;
+            ch = window.innerHeight;
+            canvas.width = cw;
+            canvas.height = ch;
+            updateGroundConstants();
+        }
+        
+        function updateGroundConstants() {
+            GROUND_LEVEL = ch - 55;
+            GROUND_Y = GROUND_LEVEL - PLAYER_H;
+            if (GROUND_Y < 40) GROUND_Y = 40;
+            playerY = GROUND_Y;
+        }
+        
+        // ---------- ИГРОВЫЕ ПАРАМЕТРЫ ----------
+        let gameRunning = true;
+        let paused = false;
+        let score = 0;
+        let bestScore = 0;
+        
+        // Драма на 8000 очков
+        let dramaTriggered = false;
+        let dramaEnding = null;
+        let dramaAnimationStep = 0;
+        let dramaTimer = 0;
+        let heroX = 150;
+        
+        // Загрузка фото
+        let userImage = null;
+        let useUserPhoto = false;
+        const photoPath = 'images/myface.png';
+        
+        function loadUserPhotoFromFolder() {
+            const img = new Image();
+            img.onload = () => {
+                userImage = img;
+                useUserPhoto = true;
+                micTextSpan.innerText = "📸 ФОТО";
+                setTimeout(() => {
+                    if(micTextSpan.innerText.includes("ФОТО")) micTextSpan.innerText = "🎙️ СЛУШАЮ";
+                }, 1200);
+            };
+            img.onerror = () => {
+                useUserPhoto = false;
+                micTextSpan.innerText = "🎙️ СЛУШАЮ";
+            };
+            img.src = photoPath;
+        }
+        
+        try {
+            const saved = localStorage.getItem('dinoFullscreenRestartBest');
+            if (saved && !isNaN(parseInt(saved))) bestScore = parseInt(saved);
+        } catch(e) {}
+
+        // ---- ПЕРСОНАЖ (размеры адаптивные) ----
+        let PLAYER_W = 42;
+        let PLAYER_H = 48;
+        let playerY = 0;
+        let playerVy = 0;
+        let isJumping = false;
+        const GRAVITY = 0.82;
+        const MEGA_JUMP_POWER = -15.2;
+
+        // ---- ПРЕПЯТСТВИЕ: КАКТУС ----
+        let cactus = {
+            x: 0,
+            w: 26,
+            h: 38
+        };
+
+        let gameSpeed = 5.8;
+        let speedMultiplier = 1.0;
+        
+        let lastJumpTimestamp = 0;
+        const JUMP_COOLDOWN_MS = 400;
+        
+        // Микрофон
+        let mediaStream = null;
+        let audioCtx = null;
+        let source = null;
+        let analyser = null;
+        let isMicActive = false;
+        let micAllowed = false;
+        let currentVolume = 0;
+        const SOUND_THRESHOLD = 0.14;
+        
+        const scoreSpan = document.getElementById('scoreValue');
+        const bestSpan = document.getElementById('bestValue');
+        const resetBtn = document.getElementById('resetBtn');
+        const micLed = document.getElementById('micLed');
+        const micTextSpan = document.getElementById('micText');
+        const pauseTextDiv = document.getElementById('pauseText');
+        
+        // Функция показа/скрытия кнопки рестарт
+        function showRestartButton(show) {
+            if (show) {
+                resetBtn.classList.add('visible');
+            } else {
+                resetBtn.classList.remove('visible');
+            }
+        }
+        
+        function updateUI() {
+            scoreSpan.innerText = Math.floor(score);
+            bestSpan.innerText = bestScore;
+        }
+        
+        function saveBestScore() {
+            if (Math.floor(score) > bestScore) {
+                bestScore = Math.floor(score);
+                bestSpan.innerText = bestScore;
+                try {
+                    localStorage.setItem('dinoFullscreenRestartBest', bestScore);
+                } catch(e) {}
+            }
+        }
+        
+        // Авто-начисление очков
+        let autoScoreInterval = null;
+        function startAutoScore() {
+            if (autoScoreInterval) clearInterval(autoScoreInterval);
+            autoScoreInterval = setInterval(() => {
+                if (gameRunning && !paused && !dramaTriggered) {
+                    score += 1;
+                    updateUI();
+                    saveBestScore();
+                    
+                    if (score >= 8000 && !dramaTriggered) {
+                        dramaTriggered = true;
+                        gameRunning = false;
+                        dramaEnding = Math.random() < 0.5 ? 'tragic' : 'happy';
+                        dramaAnimationStep = 1;
+                        dramaTimer = 0;
+                        heroX = 80;
+                        showRestartButton(false); // во время драмы кнопку не показываем
+                    }
+                }
+            }, 3);
+        }
+        
+        function resetGame() {
+            gameRunning = true;
+            paused = false;
+            dramaTriggered = false;
+            dramaEnding = null;
+            dramaAnimationStep = 0;
+            score = 0;
+            gameSpeed = 5.8;
+            speedMultiplier = 1.0;
+            playerY = GROUND_Y;
+            playerVy = 0;
+            isJumping = false;
+            cactus.x = cw + 50;
+            cactus.h = 32 + Math.random() * 14;
+            updateUI();
+            saveBestScore();
+            lastJumpTimestamp = 0;
+            showRestartButton(false); // скрываем кнопку после рестарта
+        }
+        
+        function performMegaJump() {
+            if (!gameRunning || paused || dramaTriggered) return false;
+            if (playerY >= GROUND_Y - 3 && !isJumping) {
+                playerVy = MEGA_JUMP_POWER;
+                isJumping = true;
+                return true;
+            }
+            return false;
+        }
+        
+        function updateGameLogic() {
+            if (!gameRunning || paused || dramaTriggered) return;
+            
+            playerVy += GRAVITY;
+            playerY += playerVy;
+            if (playerY >= GROUND_Y) {
+                playerY = GROUND_Y;
+                playerVy = 0;
+                isJumping = false;
+            }
+            if (playerY < -25) playerY = -25;
+            
+            speedMultiplier = 1 + Math.min(0.95, Math.floor(score) / 900);
+            let currentSpeed = gameSpeed * speedMultiplier;
+            
+            cactus.x -= currentSpeed;
+            if (cactus.x + cactus.w < 0) {
+                cactus.x = cw + 40 + Math.random() * 100;
+                cactus.h = 30 + Math.random() * 16;
+            }
+            
+            const playerRect = { x: 70, y: playerY, w: PLAYER_W, h: PLAYER_H };
+            const cactusRect = { x: cactus.x, y: GROUND_LEVEL - cactus.h, w: cactus.w, h: cactus.h };
+            
+            if (playerRect.x < cactusRect.x + cactusRect.w &&
+                playerRect.x + playerRect.w > cactusRect.x &&
+                playerRect.y < cactusRect.y + cactusRect.h &&
+                playerRect.y + playerRect.h > cactusRect.y) {
+                gameRunning = false;
+                saveBestScore();
+                micTextSpan.innerText = "💀 GAME OVER";
+                showRestartButton(true); // ПОКАЗЫВАЕМ КНОПКУ ПРИ СМЕРТИ
+            }
+        }
+        
+        // ========== АНИМАЦИЯ ДВУХ КОНЦОВОК ==========
+        function updateDramaAnimation() {
+            if (!dramaTriggered) return;
+            dramaTimer++;
+            
+            if (dramaEnding === 'tragic') {
+                if (dramaAnimationStep === 1) {
+                    heroX += 2.8;
+                    if (heroX >= cw/2 - 40) {
+                        heroX = cw/2 - 40;
+                        dramaAnimationStep = 2;
+                        dramaTimer = 0;
+                    }
+                }
+                else if (dramaAnimationStep === 2) {
+                    if (dramaTimer > 60) {
+                        dramaAnimationStep = 3;
+                        dramaTimer = 0;
+                    }
+                }
+                else if (dramaAnimationStep === 3) {
+                    if (dramaTimer > 100) {
+                        dramaAnimationStep = 4;
+                        // конец трагической драмы — показываем кнопку рестарт
+                        showRestartButton(true);
+                    }
+                }
+            }
+            else if (dramaEnding === 'happy') {
+                if (dramaAnimationStep === 1) {
+                    heroX += 2.8;
+                    if (heroX >= cw/2 - 30) {
+                        heroX = cw/2 - 30;
+                        dramaAnimationStep = 2;
+                        dramaTimer = 0;
+                    }
+                }
+                else if (dramaAnimationStep === 2) {
+                    if (dramaTimer > 70) {
+                        dramaAnimationStep = 3;
+                        dramaTimer = 0;
+                    }
+                }
+                else if (dramaAnimationStep === 3) {
+                    if (dramaTimer > 120) {
+                        dramaAnimationStep = 4;
+                        // конец счастливой драмы — показываем кнопку рестарт
+                        showRestartButton(true);
+                    }
+                }
+            }
+        }
+        
+        // Отрисовка персонажей
+        function drawLover(x, y, isWedding = false) {
+            ctx.fillStyle = "#e86f9e";
+            ctx.fillRect(x+4, y+8, PLAYER_W-9, PLAYER_H-10);
+            ctx.fillStyle = "#f08fae";
+            ctx.fillRect(x+2, y+5, PLAYER_W-5, PLAYER_H-7);
+            ctx.fillStyle = "#c94f7a";
+            ctx.fillRect(x, y, PLAYER_W-3, PLAYER_H-4);
+            ctx.fillStyle = "#ffffff";
+            ctx.beginPath();
+            ctx.arc(x+26, y+14, 4, 0, Math.PI*2);
+            ctx.fill();
+            ctx.fillStyle = "#041003";
+            ctx.beginPath();
+            ctx.arc(x+27, y+13, 2.2, 0, Math.PI*2);
+            ctx.fill();
+            ctx.fillStyle = "#ff69b4";
+            ctx.beginPath();
+            ctx.arc(x+22, y+10, 1.5, 0, Math.PI*2);
+            ctx.fill();
+            if (isWedding) {
+                ctx.fillStyle = "rgba(255,255,255,0.8)";
+                ctx.fillRect(x+15, y-8, 18, 12);
+                ctx.fillStyle = "#fff";
+                ctx.beginPath();
+                ctx.moveTo(x+20, y-8);
+                ctx.lineTo(x+24, y-15);
+                ctx.lineTo(x+28, y-8);
+                ctx.fill();
+            } else {
+                ctx.fillStyle = "#ff99cc";
+                ctx.fillRect(x+30, y+8, 8, 6);
+                ctx.fillRect(x+32, y+6, 4, 10);
+            }
+        }
+        
+        function drawHeroWithBouquet(x, y) {
+            if (useUserPhoto && userImage) {
+                ctx.drawImage(userImage, x, y, PLAYER_W, PLAYER_H);
+                ctx.strokeStyle = "#ffbb77";
+                ctx.lineWidth = 2.5;
+                ctx.strokeRect(x, y, PLAYER_W, PLAYER_H);
+            } else {
+                ctx.fillStyle = "#47662e";
+                ctx.fillRect(x+4, y+8, PLAYER_W-9, PLAYER_H-10);
+                ctx.fillStyle = "#5f8740";
+                ctx.fillRect(x+2, y+5, PLAYER_W-5, PLAYER_H-7);
+                ctx.fillStyle = "#2c5322";
+                ctx.fillRect(x, y, PLAYER_W-3, PLAYER_H-4);
+                ctx.fillStyle = "#ffffff";
+                ctx.beginPath();
+                ctx.arc(x+26, y+14, 4.5, 0, Math.PI*2);
+                ctx.fill();
+                ctx.fillStyle = "#041003";
+                ctx.beginPath();
+                ctx.arc(x+27, y+13, 2.2, 0, Math.PI*2);
+                ctx.fill();
+            }
+            ctx.fillStyle = "#228b22";
+            ctx.fillRect(x+32, y+20, 12, 4);
+            ctx.fillStyle = "#ff69b4";
+            for(let f=0;f<4;f++) {
+                ctx.beginPath();
+                ctx.arc(x+34 + f*3, y+16, 3, 0, Math.PI*2);
+                ctx.fill();
+                ctx.fillStyle = "#ffff00";
+                ctx.beginPath();
+                ctx.arc(x+34 + f*3, y+15, 1.5, 0, Math.PI*2);
+                ctx.fill();
+                ctx.fillStyle = "#ff69b4";
+            }
+            ctx.fillStyle = "#ffd700";
+            ctx.fillRect(x+35, y+19, 6, 3);
+        }
+        
+        function drawTragicEnding() {
+            ctx.fillStyle = "rgba(0,0,0,0.7)";
+            ctx.fillRect(0, 0, cw, ch);
+            
+            ctx.fillStyle = "#cfbc87";
+            ctx.fillRect(0, GROUND_LEVEL, cw, 55);
+            ctx.fillStyle = "#aa9966";
+            ctx.fillRect(0, GROUND_LEVEL, cw, 6);
+            
+            let loverX = cw/2 + 60;
+            let rivalX = cw/2 + 130;
+            drawLover(loverX, GROUND_Y);
+            
+            ctx.fillStyle = "#3a6ea5";
+            ctx.fillRect(rivalX+4, GROUND_Y+8, PLAYER_W-9, PLAYER_H-10);
+            ctx.fillStyle = "#5289c4";
+            ctx.fillRect(rivalX+2, GROUND_Y+5, PLAYER_W-5, PLAYER_H-7);
+            ctx.fillStyle = "#1e4a7a";
+            ctx.fillRect(rivalX, GROUND_Y, PLAYER_W-3, PLAYER_H-4);
+            ctx.fillStyle = "#ffffff";
+            ctx.beginPath();
+            ctx.arc(rivalX+26, GROUND_Y+14, 4, 0, Math.PI*2);
+            ctx.fill();
+            ctx.fillStyle = "#041003";
+            ctx.beginPath();
+            ctx.arc(rivalX+27, GROUND_Y+13, 2.2, 0, Math.PI*2);
+            ctx.fill();
+            ctx.fillStyle = "#000000";
+            ctx.fillRect(rivalX+22, GROUND_Y+9, 8, 2);
+            
+            if (dramaAnimationStep >= 2) {
+                ctx.fillStyle = "#ff3366";
+                for(let i=0;i<6;i++) {
+                    let heartX = loverX + 25 + Math.sin(Date.now()*0.01 + i)*8;
+                    let heartY = GROUND_Y - 35 + Math.cos(Date.now()*0.015 + i)*6;
+                    ctx.beginPath();
+                    ctx.moveTo(heartX, heartY);
+                    ctx.bezierCurveTo(heartX-4, heartY-4, heartX-7, heartY+2, heartX, heartY+7);
+                    ctx.bezierCurveTo(heartX+7, heartY+2, heartX+4, heartY-4, heartX, heartY);
+                    ctx.fill();
+                }
+                ctx.font = "bold 24px monospace";
+                ctx.fillStyle = "#ff6699";
+                ctx.fillText("💋", loverX + 35, GROUND_Y-28);
+            }
+            
+            drawHeroWithBouquet(heroX, GROUND_Y);
+            
+            if (dramaAnimationStep >= 3) {
+                let fallOffset = Math.min(38, dramaTimer * 0.9);
+                ctx.fillStyle = "rgba(100,0,0,0.6)";
+                ctx.fillRect(heroX, GROUND_Y + fallOffset, PLAYER_W, PLAYER_H);
+                ctx.fillStyle = "#000000";
+                ctx.fillRect(heroX+22, GROUND_Y+12 + fallOffset, 8, 2);
+                ctx.fillRect(heroX+22, GROUND_Y+16 + fallOffset, 8, 2);
+                ctx.fillStyle = "#66ccff";
+                ctx.beginPath();
+                ctx.ellipse(heroX+20, GROUND_Y+20 + fallOffset, 2, 3, 0, 0, Math.PI*2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.ellipse(heroX+35, GROUND_Y+20 + fallOffset, 2, 3, 0, 0, Math.PI*2);
+                ctx.fill();
+            }
+            
+            ctx.font = "bold 24px 'Courier New'";
+            ctx.fillStyle = "#ffcccc";
+            ctx.shadowBlur = 3;
+            if (dramaAnimationStep === 1) {
+                ctx.fillText("💐 Иду к своей любви... 💐", cw/2-160, 60);
+            } else if (dramaAnimationStep === 2) {
+                ctx.fillText("💔 ОНА ЦЕЛУЕТСЯ С ДРУГИМ! 💔", cw/2-190, 60);
+                ctx.font = "20px monospace";
+                ctx.fillText("Букет падает из рук...", cw/2-140, 100);
+            } else if (dramaAnimationStep === 3) {
+                ctx.fillText("😭 ДИНОЗАВРИК УМИРАЕТ 😭", cw/2-170, 60);
+                ctx.font = "18px monospace";
+                ctx.fillText("С букетом в лапках...", cw/2-110, 100);
+            } else {
+                ctx.font = "bold 30px 'Courier New'";
+                ctx.fillStyle = "#ff5555";
+                ctx.fillText("💀 ТРАГИЧЕСКИЙ КОНЕЦ 💀", cw/2-190, ch/2-40);
+                ctx.font = "18px monospace";
+                ctx.fillStyle = "#ffaa88";
+                ctx.fillText("Нажми РЕСТАРТ", cw/2-80, ch/2+30);
+            }
+            ctx.shadowBlur = 0;
+        }
+        
+        function drawHappyEnding() {
+            ctx.fillStyle = "rgba(255,230,200,0.8)";
+            ctx.fillRect(0, 0, cw, ch);
+            
+            ctx.fillStyle = "#cfbc87";
+            ctx.fillRect(0, GROUND_LEVEL, cw, 55);
+            ctx.fillStyle = "#aa9966";
+            ctx.fillRect(0, GROUND_LEVEL, cw, 6);
+            
+            let loverX = cw/2 + 60;
+            drawLover(loverX, GROUND_Y, true);
+            drawHeroWithBouquet(heroX, GROUND_Y);
+            
+            if (dramaAnimationStep >= 2) {
+                for(let i=0;i<12;i++) {
+                    let heartX = cw/2 - 20 + i*15 + Math.sin(Date.now()*0.008 + i)*6;
+                    let heartY = GROUND_Y - 55 - i*2 + Math.cos(Date.now()*0.01 + i)*5;
+                    ctx.fillStyle = `hsl(${340 + i*8}, 70%, 60%)`;
+                    ctx.beginPath();
+                    ctx.moveTo(heartX, heartY);
+                    ctx.bezierCurveTo(heartX-5, heartY-5, heartX-8, heartY+2, heartX, heartY+8);
+                    ctx.bezierCurveTo(heartX+8, heartY+2, heartX+5, heartY-5, heartX, heartY);
+                    ctx.fill();
+                }
+            }
+            
+            if (dramaAnimationStep >= 3) {
+                ctx.fillStyle = "#4a3728";
+                ctx.fillRect(cw/2-20, GROUND_Y-35, 25, 35);
+                ctx.fillStyle = "#f5deb3";
+                ctx.fillRect(cw/2-13, GROUND_Y-52, 11, 17);
+                ctx.fillStyle = "#000";
+                ctx.fillRect(cw/2-8, GROUND_Y-47, 3, 5);
+                ctx.fillRect(cw/2+2, GROUND_Y-47, 3, 5);
+                
+                ctx.beginPath();
+                ctx.arc(heroX+20, GROUND_Y+10, 5, 0, Math.PI*2);
+                ctx.strokeStyle = "#ffd700";
+                ctx.lineWidth = 2.5;
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.arc(loverX+20, GROUND_Y+10, 5, 0, Math.PI*2);
+                ctx.stroke();
+                
+                for(let i=0;i<40;i++) {
+                    ctx.fillStyle = `hsl(${Math.random()*360}, 80%, 60%)`;
+                    let x = cw/2 - 100 + Math.sin(Date.now()*0.005 + i)*50 + Math.random()*150;
+                    let y = GROUND_Y - 90 + (Date.now()*0.005 + i*4) % 80;
+                    ctx.fillRect(x, y, 4, 4);
+                }
+            }
+            
+            ctx.font = "bold 24px 'Courier New'";
+            ctx.fillStyle = "#aa4444";
+            ctx.shadowBlur = 3;
+            if (dramaAnimationStep === 1) {
+                ctx.fillText("💐 С БУКЕТОМ К ВОЗЛЮБЛЕННОЙ 💐", cw/2-200, 60);
+            } else if (dramaAnimationStep === 2) {
+                ctx.fillText("💍 ТЫ ДЕЛАЕШЬ ПРЕДЛОЖЕНИЕ! 💍", cw/2-190, 60);
+                ctx.font = "20px monospace";
+                ctx.fillStyle = "#dd6688";
+                ctx.fillText("ОНА ГОВОРИТ ДА!!! ❤️", cw/2-120, 100);
+            } else if (dramaAnimationStep === 3) {
+                ctx.fillText("🎉 СВАДЕБНАЯ ЦЕРЕМОНИЯ 🎉", cw/2-180, 60);
+                ctx.font = "18px monospace";
+                ctx.fillStyle = "#ffaa77";
+                ctx.fillText("ИГРАЮТ СВАДЕБНЫЙ МАРШ", cw/2-130, 100);
+            } else {
+                ctx.font = "bold 30px 'Courier New'";
+                ctx.fillStyle = "#ff66aa";
+                ctx.fillText("💖 СЧАСТЛИВЫЙ КОНЕЦ! 💖", cw/2-170, ch/2-40);
+                ctx.font = "18px monospace";
+                ctx.fillStyle = "#cc8844";
+                ctx.fillText("ОНИ ЖИЛИ ДОЛГО И СЧАСТЛИВО", cw/2-180, ch/2+30);
+            }
+            ctx.shadowBlur = 0;
+        }
+        
+        function drawDramaScene() {
+            if (dramaEnding === 'tragic') drawTragicEnding();
+            else drawHappyEnding();
+        }
+        
+        // Обычная отрисовка игры
+        function drawBackground() {
+            const grad = ctx.createLinearGradient(0, 0, 0, ch-40);
+            grad.addColorStop(0, "#ffefc0");
+            grad.addColorStop(0.85, "#f2e2b0");
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, cw, ch-30);
+            
+            ctx.fillStyle = "#fff6e0cc";
+            ctx.shadowBlur = 5;
+            ctx.beginPath();
+            ctx.ellipse(120, 55, 55, 38, 0, 0, Math.PI*2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.ellipse(190, 45, 48, 34, 0, 0, Math.PI*2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.ellipse(cw-160, 70, 60, 42, 0, 0, Math.PI*2);
+            ctx.fill();
+            ctx.shadowBlur = 0;
+        }
+        
+        function drawGround() {
+            ctx.fillStyle = "#cfbc87";
+            ctx.fillRect(0, GROUND_LEVEL, cw, 55);
+            ctx.fillStyle = "#aa9966";
+            ctx.fillRect(0, GROUND_LEVEL, cw, 8);
+            ctx.beginPath();
+            ctx.strokeStyle = "#7f6840";
+            ctx.lineWidth = 2.5;
+            ctx.setLineDash([15, 20]);
+            ctx.moveTo(0, GROUND_LEVEL+5);
+            ctx.lineTo(cw, GROUND_LEVEL+5);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            for(let i=0;i<12;i++) {
+                ctx.fillStyle = "#9b895c";
+                ctx.fillRect((Date.now()*0.002 + i*147) % cw, GROUND_LEVEL-4, 4, 6);
+            }
+        }
+        
+        function drawPlayerNormal() {
+            let x = 70;
+            let y = playerY;
+            if (useUserPhoto && userImage) {
+                ctx.save();
+                ctx.shadowBlur = 3;
+                ctx.drawImage(userImage, x, y, PLAYER_W, PLAYER_H);
+                ctx.strokeStyle = "#ffbb77";
+                ctx.lineWidth = 2.5;
+                ctx.strokeRect(x, y, PLAYER_W, PLAYER_H);
+                ctx.restore();
+            } else {
+                ctx.save();
+                ctx.fillStyle = "#47662e";
+                ctx.fillRect(x+4, y+8, PLAYER_W-9, PLAYER_H-10);
+                ctx.fillStyle = "#5f8740";
+                ctx.fillRect(x+2, y+5, PLAYER_W-5, PLAYER_H-7);
+                ctx.fillStyle = "#2c5322";
+                ctx.fillRect(x, y, PLAYER_W-3, PLAYER_H-4);
+                ctx.fillStyle = "#96bd6a";
+                ctx.fillRect(x+6, y+15, PLAYER_W-13, PLAYER_H-17);
+                ctx.fillStyle = "#ffffff";
+                ctx.beginPath();
+                ctx.arc(x+26, y+14, 4.5, 0, Math.PI*2);
+                ctx.fill();
+                ctx.fillStyle = "#041003";
+                ctx.beginPath();
+                ctx.arc(x+27, y+13, 2.2, 0, Math.PI*2);
+                ctx.fill();
+                ctx.fillStyle = "white";
+                ctx.beginPath();
+                ctx.arc(x+24, y+10, 1.3, 0, Math.PI*2);
+                ctx.fill();
+                ctx.fillStyle = "#507d30";
+                for(let i=0;i<4;i++) {
+                    ctx.fillRect(x+8 + i*8, y-5, 5, 10);
+                    ctx.fillRect(x+10 + i*8, y-9, 4, 8);
+                }
+                ctx.fillStyle = "#3e6428";
+                ctx.fillRect(x-8, y+24, 10, 8);
+                ctx.fillRect(x-12, y+28, 7, 6);
+                ctx.fillStyle = "#6b8f44";
+                ctx.fillRect(x+8, y+PLAYER_H-10, 9, 8);
+                ctx.fillRect(x+24, y+PLAYER_H-10, 9, 8);
+                ctx.restore();
+            }
+        }
+        
+        function drawCactus() {
+            let x = cactus.x;
+            let y = GROUND_LEVEL - cactus.h;
+            ctx.fillStyle = "#3a792c";
+            ctx.shadowBlur = 2;
+            ctx.fillRect(x, y, cactus.w, cactus.h);
+            ctx.fillStyle = "#56a63e";
+            ctx.fillRect(x+5, y-7, 6, 14);
+            ctx.fillRect(x+cactus.w-9, y-5, 6, 12);
+            ctx.fillStyle = "#2b8120";
+            for(let i=0;i<3;i++) {
+                ctx.fillRect(x-5, y+10 + i*12, 7, 4);
+                ctx.fillRect(x+cactus.w-2, y+14 + i*10, 7, 4);
+            }
+            ctx.fillStyle = "#81c45c";
+            ctx.fillRect(x+4, y+6, 5, cactus.h-12);
+            ctx.fillRect(x+cactus.w-8, y+8, 5, cactus.h-14);
+            ctx.fillStyle = "#bde882";
+            for(let s=0;s<3;s++) {
+                ctx.fillRect(x+6 + s*7, y+18, 3, 10);
+                ctx.fillRect(x+6 + s*7, y+34, 3, 10);
+            }
+            ctx.shadowBlur = 0;
+        }
+        
+        // Volume bar вверху по центру!
+        function drawVolumeMeter() {
+            const barW = 200;
+            const barH = 14;
+            const startX = (cw - barW) / 2;
+            const startY = 14;
+            ctx.fillStyle = "#403a2c";
+            ctx.fillRect(startX, startY, barW, barH);
+            let volPercent = Math.min(1.0, currentVolume / 0.48);
+            const grad = ctx.createLinearGradient(startX, startY, startX + barW * volPercent, startY);
+            grad.addColorStop(0, "#2ecc2e");
+            grad.addColorStop(1, "#f0f05a");
+            ctx.fillStyle = isMicActive ? grad : "#bf6a5a";
+            ctx.fillRect(startX, startY, barW * volPercent, barH);
+            ctx.strokeStyle = "#60573e";
+            ctx.lineWidth = 2;
+            ctx.strokeRect(startX, startY, barW, barH);
+            ctx.beginPath();
+            ctx.strokeStyle = "#ffaa55";
+            ctx.lineWidth = 2.5;
+            let thresholdX = startX + barW * (SOUND_THRESHOLD / 0.48);
+            ctx.moveTo(thresholdX, startY-4);
+            ctx.lineTo(thresholdX, startY+barH+4);
+            ctx.stroke();
+            ctx.font = "bold 10px monospace";
+            ctx.fillStyle = "#554c36";
+            ctx.fillText("УРОВЕНЬ ЗВУКА → ПРЫЖОК", startX+barW/2-80, startY-4);
+        }
+        
+        function drawGameOverlay() {
+            if (!gameRunning && !dramaTriggered && !paused) {
+                ctx.font = "800 38px 'Courier New'";
+                ctx.fillStyle = "#a3411a";
+                ctx.fillText("💀 GAME OVER 💀", cw/2-160, ch/2-40);
+                ctx.font = "20px monospace";
+                ctx.fillStyle = "#543a1e";
+                ctx.fillText("нажми [РЕСТАРТ]", cw/2-95, ch/2+30);
+            } else if (paused && gameRunning && !dramaTriggered) {
+                ctx.font = "bold 42px 'Courier New'";
+                ctx.fillStyle = "#8b6b3e";
+                ctx.fillText("⏸ ПАУЗА", cw/2-90, ch/2);
+                ctx.font = "18px monospace";
+                ctx.fillStyle = "#5e4a2a";
+                ctx.fillText("Нажми E", cw/2-50, ch/2+50);
+            }
+        }
+        
+        function renderNormal() {
+            drawBackground();
+            drawGround();
+            drawCactus();
+            drawPlayerNormal();
+            drawVolumeMeter();
+            drawGameOverlay();
+            ctx.font = "12px monospace";
+            ctx.fillStyle = "#a3946b";
+            ctx.fillText("[E] пауза", cw-85, ch-18);
+            if (score > 7950 && score < 8000 && !dramaTriggered) {
+                ctx.font = "bold 16px monospace";
+                ctx.fillStyle = "#ff6600";
+                ctx.fillText("⚠️ 8000 ОЧКОВ - СУДЬБОНОСНЫЙ МОМЕНТ! ⚠️", cw/2-230, 55);
+            }
+        }
+        
+        // Звуковой детектор
+        let intervalDetect = null;
+        
+        async function initMicrophone() {
+            if (audioCtx && audioCtx.state !== 'closed') await closeAudio();
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                mediaStream = stream;
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                analyser = audioCtx.createAnalyser();
+                analyser.fftSize = 256;
+                source = audioCtx.createMediaStreamSource(stream);
+                source.connect(analyser);
+                if (audioCtx.state === 'suspended') await audioCtx.resume();
+                isMicActive = true;
+                micAllowed = true;
+                micLed.classList.add('active');
+                micTextSpan.innerText = "🎙️ СЛУШАЮ";
+                startSoundDetection();
+            } catch(err) {
+                isMicActive = false;
+                micLed.classList.remove('active');
+                micTextSpan.innerText = "❌ НЕТ МИКРОФОНА";
+            }
+        }
+        
+        function startSoundDetection() {
+            if(intervalDetect) clearInterval(intervalDetect);
+            if(!analyser) return;
+            const dataArray = new Uint8Array(analyser.frequencyBinCount);
+            intervalDetect = setInterval(() => {
+                if(!analyser || !isMicActive) return;
+                analyser.getByteTimeDomainData(dataArray);
+                let maxSample = 0;
+                for(let i=0;i<dataArray.length;i++) {
+                    let v = (dataArray[i] - 128) / 128;
+                    maxSample = Math.max(maxSample, Math.abs(v));
+                }
+                currentVolume = maxSample;
+                const now = Date.now();
+                if (gameRunning && !paused && !dramaTriggered && isMicActive && currentVolume > SOUND_THRESHOLD && (now - lastJumpTimestamp) > JUMP_COOLDOWN_MS) {
+                    if (playerY >= GROUND_Y - 3 && !isJumping) {
+                        performMegaJump();
+                        lastJumpTimestamp = now;
+                        micLed.style.background = "#ffea80";
+                        micLed.style.boxShadow = "0 0 16px gold";
+                        setTimeout(() => { 
+                            if(isMicActive) {
+                                micLed.style.background = "#5eff68";
+                                micLed.style.boxShadow = "0 0 12px #2eff2e";
+                            }
+                        }, 150);
+                    } else {
+                        if(!isJumping) lastJumpTimestamp = now;
+                    }
+                }
+                if (currentVolume > 0.28 && isMicActive) {
+                    micLed.style.background = "#ffe066";
+                } else if (isMicActive && currentVolume <= 0.28) {
+                    micLed.style.background = "#5eff68";
+                }
+            }, 45);
+        }
+        
+        async function closeAudio() {
+            if(intervalDetect) clearInterval(intervalDetect);
+            if(source) try{source.disconnect();}catch(e){}
+            if(analyser) try{analyser.disconnect();}catch(e){}
+            if(audioCtx) await audioCtx.close();
+            if(mediaStream) mediaStream.getTracks().forEach(t=>t.stop());
+            isMicActive = false;
+            micLed.classList.remove('active');
+        }
+        
+        resetBtn.addEventListener('click', async () => {
+            resetGame();
+            if (!isMicActive || !micAllowed) await initMicrophone().catch(e=>console.log);
+            else if(audioCtx && audioCtx.state === 'suspended') { 
+                await audioCtx.resume(); 
+                micTextSpan.innerText = "🎙️ СЛУШАЮ";
+                micLed.classList.add('active');
+            }
+            lastJumpTimestamp = 0;
+            gameRunning = true;
+            paused = false;
+            pauseTextDiv.innerText = "⏵";
+            cactus.x = cw + 50;
+            playerY = GROUND_Y;
+            playerVy = 0;
+            isJumping = false;
+            showRestartButton(false);
+        });
+        
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'e' || e.key === 'E') {
+                e.preventDefault();
+                if (gameRunning && !dramaTriggered) {
+                    paused = !paused;
+                    pauseTextDiv.innerText = paused ? "⏸" : "⏵";
+                }
+            }
+        });
+        
+        window.addEventListener('resize', () => {
+            resizeCanvas();
+            updateGroundConstants();
+            if (!gameRunning && !dramaTriggered) {
+                // не сбрасываем игру, просто перерисовываем
+                playerY = GROUND_Y;
+                cactus.x = cw + 50;
+            }
+        });
+        
+        // СТАРТ
+        resizeCanvas();
+        resetGame();
+        updateUI();
+        startAutoScore();
+        loadUserPhotoFromFolder();
+        setTimeout(() => initMicrophone().catch(()=>{}), 150);
+        
+        function gameLoop() {
+            if (!dramaTriggered) {
+                updateGameLogic();
+            } else {
+                updateDramaAnimation();
+            }
+            
+            if (dramaTriggered) {
+                drawDramaScene();
+            } else {
+                renderNormal();
+            }
+            requestAnimationFrame(gameLoop);
+        }
+        gameLoop();
+        
+        canvas.addEventListener('click', () => {
+            if(!gameRunning && !dramaTriggered && resetBtn.classList.contains('visible')) {
+                resetBtn.click();
+            } else if(paused && !dramaTriggered) { 
+                paused = false; 
+                pauseTextDiv.innerText = "⏵"; 
+            }
+        });
+    })();
+</script>
+</body>
+</html>
